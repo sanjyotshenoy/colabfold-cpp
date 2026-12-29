@@ -17,6 +17,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include "run_flags.h"   // (the numeric flags read strictly before jsNumberOf takes their value)
 #include <string>
 #include <thread>
 #include <vector>
@@ -358,6 +359,19 @@ inline std::vector<std::string> af2TemplateSpecs(const Args& args) {
 
 inline Af2Export exportAf2(const Args& args) {
   Af2Export out;
+  // 🔴 THE NUMERIC FLAGS READ STRICTLY FIRST (run_flags.h): jsNumberOf is JavaScript's Number(), which reads "abc" as NaN,
+  // and (int)NaN made --recycles=abc a loop to INT_MIN that crashed the featuriser thread (cf-af2 dumped core), while
+  // --seed=abc folded under a NaN seed and said nothing. A value that passes is read by jsNumberOf as before.
+  for (const char* name : {"recycles", "max-msa", "max-extra"}) {
+    int value = 0; const std::string given = args.option(name, "\x01");
+    if (given != "\x01" && !lf::intValue(given.c_str(), value))
+      throw std::runtime_error(std::string("--") + name + " requires an integer, not '" + given + "'");
+  }
+  for (const char* name : {"seed", "msa-mask"}) {
+    double value = 0; const std::string given = args.option(name, "\x01");
+    if (given != "\x01" && !lf::numberValue(given.c_str(), value))
+      throw std::runtime_error(std::string("--") + name + " requires a number, not '" + given + "'");
+  }
   // af2-featurise also runs without the standalone CLI's flag checks.
   const bool dropout = args.has("use-dropout");
   long long seed = -1;
