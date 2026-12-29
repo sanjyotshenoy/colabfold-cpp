@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -133,6 +134,49 @@ inline std::vector<int> boltzAffinityCrop(const Batch& b, const std::vector<floa
     if (binder[t] && !cropped.count(t))
       throw std::runtime_error("the binder does not fit Boltz-2's affinity crop (256 tokens, 2,048 atoms)");
   return std::vector<int>(cropped.begin(), cropped.end());
+}
+
+// Affinity crops keep the original residue numbers. Resolve end-to-end bonds
+// on the full, sequence-ordered batch, while both terminal groups are present.
+// The exporter writes the original model span for every retained token.
+inline void addBoltzAffinityCyclicChains(const Batch& b, const std::vector<std::string>& polymers,
+                                         std::set<int>& cyclic) {
+  if (b.bondMatrix.empty()) return;
+  const size_t n = (size_t)b.tokens;
+  if (b.outputAsymId.size() != n || b.residueIndex.size() != n || b.bondMatrix.size() != n * n)
+    throw std::runtime_error("Boltz-2 affinity: inconsistent full-chain token counts");
+  for (size_t begin = 0, end = 0; begin < n; begin = end) {
+    const int asym = b.outputAsymId[begin];
+    end = begin + 1;
+    while (end < n && b.outputAsymId[end] == asym) ++end;
+    if (asym <= 0 || (size_t)asym > polymers.size()) continue;
+    const int length = (int)polymers[asym - 1].size();
+    if (length <= 2) continue;
+    // Modified residues can contribute several tokens at either end.
+    size_t last = end;
+    while (last > begin && b.residueIndex[last - 1] == length) --last;
+    bool linked = false;
+    for (size_t a = begin; a < last && b.residueIndex[a] == 1 && !linked; ++a) {
+      for (size_t z = last; z < end; ++z) {
+        if (b.bondMatrix[a * n + z] > 0.f || b.bondMatrix[z * n + a] > 0.f) {
+          linked = true;
+          break;
+        }
+      }
+    }
+    if (linked) cyclic.insert(asym - 1);
+  }
+}
+
+// Model numbers are strictly increasing in 1..99999. Keep the complete
+// interval even when neither terminal residue survives the affinity crop.
+inline int boltzAffinityCyclicPeriod(int asym, int length, const std::map<int, std::vector<int>>& model) {
+  auto it = model.find(asym);
+  if (it == model.end()) return length;
+  const auto& numbers = it->second;
+  if (numbers.empty() || numbers.size() != (size_t)length)
+    throw std::runtime_error("Boltz-2 affinity: inconsistent cyclic chain numbering");
+  return numbers.back() - numbers.front() + 1;
 }
 
 // the Batch restricted to `keep` (ascending): every token- and atom-indexed field, the bond planes, the MSA's columns,

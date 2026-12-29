@@ -1162,6 +1162,7 @@ inline Af3Export exportAf3(const Args& args) {
   // Boltz-2's affinity pass: the first fold's best structure cropped around the binder, before any MSA rows are built
   // (boltz_affinity.h), and no templates (Boltz replaces them with empty ones there)
   const bool affinity = !args.option("affinity-coords").empty();
+  std::set<int> affinityCyclicChains;
   if (affinity != !secondBinder.empty())
     throw std::runtime_error("--affinity-coords and --affinity-binder go together");
   if (affinity) {
@@ -1169,6 +1170,7 @@ inline Af3Export exportAf3(const Args& args) {
     if (!args.option("template").empty() || args.has("search-templates") || !args.option("template-search-chains").empty())
       throw std::runtime_error("Boltz-2's affinity pass folds without templates: give it none");
     const int before = batch.tokens;
+    addBoltzAffinityCyclicChains(batch, allChains, affinityCyclicChains);
     cropBatch(batch, boltzAffinityCrop(batch, readAffinityCoords(args.option("affinity-coords")), affinityAsym),
               o.paddedAtomKeys, o.qblockAtomKeys);
     out.said.push_back("affinity: " + std::to_string(batch.tokens) + " of " + std::to_string(before) + " tokens around chain " +
@@ -1384,6 +1386,15 @@ inline Af3Export exportAf3(const Args& args) {
     std::vector<int> binder(batch.tokens, 0);
     for (int t = 0; t < batch.tokens; ++t) binder[t] = batch.outputAsymId[t] == affinityAsym ? 1 : 0;
     E.i("batch.affinityBinder", binder);
+    if (!affinityCyclicChains.empty()) {
+      std::vector<int> periods(batch.tokens, 0);
+      for (int t = 0; t < batch.tokens; ++t) {
+        const int chain = batch.outputAsymId[t] - 1;
+        if (affinityCyclicChains.count(chain))
+          periods[t] = boltzAffinityCyclicPeriod(chain + 1, (int)allChains[chain].size(), numbering.model);
+      }
+      E.i("batch.features.cyclicPeriod", periods);
+    }
     E.t("batch.affinityProfile", affinityProfile(batch));
     E.m("batch.method", 4);
   }
