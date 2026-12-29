@@ -479,7 +479,6 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
                            "token_pad_mask", "method_feature", "pocket_feature", "msa", "msa_paired", "has_deletion", "msa_mask",
                            "element", "name_encoding", "token_idx_at_atom", "ref_space_uid", "atom_pad_mask", "atom_mask"})
     E.i(name, F.ints.at(name));
-  if (F.ints.count("cyclic_period")) E.i("cyclic_period", F.ints.at("cyclic_period"));   // (a job with a cyclic chain)
   for (const char* name : {"deletion_mean", "profile", "token_bonds", "contact_threshold", "deletion_value",
                            "template_coords", "charge", "coords_cond"})
     E.t(name, F.floats.at(name));
@@ -594,9 +593,11 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
     }
     pdb += "TER\n";
   }
-  // (every declared bond, a coordination bond's too: the model never read one, the structure states it)
+  // (every declared bond, a coordination bond's too: the model never read one, the structure states it; and a cyclic
+  // chain's ring bond, which the featuriser declared - shared/bioemu2/featurise.js bioemu2DeclaredBonds's twin)
   auto declared = job.bonds;
   declared.insert(declared.end(), job.coordination.begin(), job.coordination.end());
+  for (auto& ring : ringBonds(job)) declared.push_back(ring);
   // ...and a LINK record for each declared bond (a crosslink's two among them), first (export_input.mjs): the native
   // port copies every line that is not an atom record, so the fold's PDB carries them
   {

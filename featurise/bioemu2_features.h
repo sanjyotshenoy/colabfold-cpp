@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "cyclic.h"
 #include "ccd.h"
 #include "crosslinks.h"
 #include "json.h"
@@ -247,12 +246,30 @@ struct Chain {
   std::vector<Modification> modifications;
   bool hasUnpaired = false, hasPaired = false;
   std::string unpairedMsa, pairedMsa;
-  bool cyclic = false;     // head to tail: its relative offset wraps at its residue count (cyclic.h)
+  bool cyclic = false;     // head to tail: told of by its ring's bond (ringBonds), its offsets left as they are
 };
 struct AtomRef { std::string chain; int residue; std::string atom; };
 // (`coordination`: the job's metalc bonds, kept apart - colabfold-jax's bioemu2_features reads covalent_bond_pairs,
 // which leaves them out, and only the physicality report and the output read every declared bond)
 struct Job { std::vector<Chain> chains; std::vector<std::pair<AtomRef, AtomRef>> bonds, coordination; };
+
+// The head-to-tail bond of each cyclic chain, as a declared bond (colabfold-jax bioemu2_features.ring_bonds): the
+// last residue's C to the first's N, O3' to P for a nucleic acid. BioEmu2 is told of a ring by this bond alone, a token
+// bond as any declared covalent link is (the vendor's System.bonds), its residue offsets unwrapped: wrapping the
+// trunk's relative position instead (AF3's cyclic_period) held the termini 2.8 A apart on every sample and target
+// measured, and told of the bond the same rings close.
+inline std::vector<std::pair<AtomRef, AtomRef>> ringBonds(const Job& job) {
+  std::vector<std::pair<AtomRef, AtomRef>> out;
+  for (auto& c : job.chains) {
+    if (!c.cyclic) continue;
+    const int n = (int)c.sequence.size();
+    if (n < 2) throw std::runtime_error("BioEmu2: cyclic chain " + c.id + " has one residue; a ring needs two");
+    const bool protein = c.kind == "protein";
+    out.push_back({AtomRef{c.id, n, protein ? "C" : "O3'"}, AtomRef{c.id, 1, protein ? "N" : "P"}});
+  }
+  return out;
+}
+
 struct ContactToken { std::string chain; int residue; bool hasAtom; std::string atom; };
 struct Contact { ContactToken a, b; double distance; };
 
@@ -968,14 +985,21 @@ inline Features featurise(const Job& job, const CcdReader& ccd, const std::strin
     auto& [c, r, n] = F.atomKeys[i];
     keyIndex[c + "\x1f" + std::to_string(r) + "\x1f" + n] = (int)i;
   }
-  // (a coordination bond is resolved as a covalent one is, and refused in the same words, then left out of the features)
-  for (const auto* list : {&job.bonds, &job.coordination})
+  // (a coordination bond is resolved as a covalent one is, and refused in the same words, then left out of the features;
+  // a cyclic chain's ring bond is one more covalent one, ringBonds)
+  const auto rings = ringBonds(job);
+  for (const auto* list : {&job.bonds, &job.coordination, &rings})
     for (auto& [a, b] : *list) {
       auto ia = keyIndex.find(a.chain + "\x1f" + std::to_string(a.residue) + "\x1f" + a.atom);
       auto ib = keyIndex.find(b.chain + "\x1f" + std::to_string(b.residue) + "\x1f" + b.atom);
+      if (list == &rings)
+        for (auto* end : {&a, &b})
+          if (keyIndex.count(end->chain + "\x1f" + std::to_string(end->residue) + "\x1f" + end->atom) == 0)
+            throw std::runtime_error("BioEmu2: cyclic chain " + end->chain + ": residue " + std::to_string(end->residue) +
+                                     " has no " + end->atom + " atom to close its ring on");
       if (ia == keyIndex.end() || ib == keyIndex.end())
         throw std::runtime_error("BioEmu2: the declared bond " + declaredBondText(a, b) + " names an atom that is not there");
-      if (list == &job.bonds) F.bondIndex.push_back({ia->second, ib->second});
+      if (list != &job.coordination) F.bondIndex.push_back({ia->second, ib->second});
     }
   int T = nTokens;
   F.tokens = T;
@@ -989,13 +1013,6 @@ inline Features featurise(const Job& job, const CcdReader& ccd, const std::strin
   for (int t = 0; t < T; ++t) { resType[t] = F.residueType[tokCentre[t]]; resIndex[t] = F.residueIdx[tokCentre[t]]; }
   F.ints["res_type"] = resType;
   F.ints["residue_index"] = resIndex;
-  // a cyclic chain: each of its tokens its residue count, read by the trunk's relative encoding (bioemu2.py _relpos)
-  {
-    std::vector<char> cyclic;
-    for (auto& ci : info) cyclic.push_back(ci.chain.cyclic);
-    const auto period = cyclicPeriods(tokAsym, resIndex, cyclic);
-    if (!period.empty()) F.ints["cyclic_period"] = period;
-  }
   F.ints["asym_id"] = tokAsym;
   F.ints["entity_id"] = tokEntity;
   F.ints["sym_id"] = tokSym;
