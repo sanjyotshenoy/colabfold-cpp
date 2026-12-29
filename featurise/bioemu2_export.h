@@ -475,6 +475,7 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
                            "token_pad_mask", "method_feature", "pocket_feature", "msa", "msa_paired", "has_deletion", "msa_mask",
                            "element", "name_encoding", "token_idx_at_atom", "ref_space_uid", "atom_pad_mask", "atom_mask"})
     E.i(name, F.ints.at(name));
+  if (F.ints.count("cyclic_period")) E.i("cyclic_period", F.ints.at("cyclic_period"));   // (a job with a cyclic chain)
   for (const char* name : {"deletion_mean", "profile", "token_bonds", "contact_threshold", "deletion_value",
                            "template_coords", "charge", "coords_cond"})
     E.t(name, F.floats.at(name));

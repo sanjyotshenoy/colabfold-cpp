@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "cyclic.h"
 #include "af3_export.h"
 #include "checkpoint.h"
 #include "weights_dir.h"
@@ -118,10 +119,6 @@ inline Esmfold2Export exportEsmfold2(const Args& args) {
     for (auto& t : request.templates)
       if (t.second.kind == "upload") throw std::runtime_error("ESMFold2 takes no template; this job has one");
     const Json jobDoc = parseJobJson(text);
-    const Json& jobBody = jobDoc.isArray() ? jobDoc.a.at(0) : jobDoc;
-    if (const Json* cyclic = jobBody.get("cyclicChains");
-        !Json::absent(cyclic) && (!cyclic->isArray() || !cyclic->a.empty()))
-      throw std::runtime_error("ESMFold2 does not support cyclicChains");
     declaredBonds = esmfold2DeclaredBonds(request, jobDoc);
     haveJob = true;
     sequence = request.sequence;
@@ -255,6 +252,14 @@ inline Esmfold2Export exportEsmfold2(const Args& args) {
   E.i("residue_index", residueIndex); E.i("token_index", tokenIndex); E.i("asym_id", asymId);
   E.i("entity_id", entityId); E.i("sym_id", symId); E.i("mol_type", molType);
   E.i("res_type", residueType); E.i("input_ids", inputIds);
+  // a cyclic chain: its trunk's, diffusion's and confidence head's relative encodings are AF3's, and wrap (cyclic.h)
+  {
+    std::vector<int> chainOfToken(b.tokens, -1);
+    for (int t = 0; t < b.tokens; ++t)
+      if (b.asymId[t] - 1 < (int)request.polymerCyclic.size()) chainOfToken[t] = b.asymId[t] - 1;
+    const auto period = cyclicPeriods(chainOfToken, residueIndex, request.polymerCyclic);
+    if (!period.empty()) E.i("cyclic_period", period);
+  }
   // the contact rule (contacts.js): per pair, how many distogram bins lie under its threshold
   {
     int bins = 128;
