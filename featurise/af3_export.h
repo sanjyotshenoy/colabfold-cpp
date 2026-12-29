@@ -1174,6 +1174,11 @@ inline Af3Export exportAf3(const Args& args) {
       if (c >= 0 && c < (int)request.polymerCyclic.size()) chainOfToken[t] = c;
     }
     batch.cyclicPeriod = cyclicPeriods(chainOfToken, batch.residueIndex, request.polymerCyclic);
+    // HelixFold3 gates its residue-offset bins on an EQUAL residue index (relposSameResidue), so it is told no offset
+    // between two residues at all: a ring has nothing to wrap there, and folding it would quietly fold a linear chain
+    if (!batch.cyclicPeriod.empty() && familyName == "helixfold3")
+      throw std::runtime_error("HelixFold3 reads no residue offset between residues (its relative position is gated on an "
+                               "equal residue index), so it cannot be told a chain is cyclic: fold it with another model");
     if (!batch.cyclicPeriod.empty()) {
       int n = 0;
       for (char c : request.polymerCyclic) n += c != 0;
