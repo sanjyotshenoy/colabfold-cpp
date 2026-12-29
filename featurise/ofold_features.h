@@ -43,6 +43,7 @@
 #include <tuple>
 #include <vector>
 
+#include "chain_letters.h"
 #include "af3_export.h"
 #include "entries.h"
 #include "fetch.h"
@@ -1391,8 +1392,8 @@ inline OfoldExport exportOfold(const Args& args) {
 
   // the structure's records, in OFold's atom order (its chains grouped by entity), and the output's tokens
   out.chainIds = F.chainIds;
-  static const std::string CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  auto letterOf = [&](int c) { const std::string& id = F.chainIds[c]; return id.size() == 1 ? id : std::string(1, CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.size()]); };
+  const std::vector<char> pdbLetters = pdbChainLetters(F.chainIds);
+  auto letterOf = [&](int c) { return std::string(1, pdbLetters[c]); };
   auto padStart = [](const std::string& s, size_t n) { return s.size() >= n ? s : std::string(n - s.size(), ' ') + s; };
   auto padEnd = [](const std::string& s, size_t n) { return s.size() >= n ? s : s + std::string(n - s.size(), ' '); };
   auto fixed3 = [](double v) { char b[64]; snprintf(b, sizeof b, "%.3f", v); return std::string(b); };

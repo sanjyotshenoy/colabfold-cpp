@@ -22,6 +22,7 @@
 #include <tuple>
 #include <vector>
 
+#include "chain_letters.h"
 #include "bioemu2_features.h"
 #include "af3_export.h"
 #include "inchi_order.h"   // (BioEmu2's SMILES ligand: the InChI round trip)
@@ -450,15 +451,18 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
           F.residueIdx[atom] + (n->second.at(residue - 1) - n->second.at(0)) - (residue - 1);
   }
 
+  // each chain's letter in the PDB records and the bonds (chain_letters.h)
+  std::vector<std::string> chainIdsInOrder;
+  for (const auto& ch : job.chains) chainIdsInOrder.push_back(ch.id);
+  const std::vector<char> pdbLetters = pdbChainLetters(chainIdsInOrder);
+
   std::string propagateFrom = args.option("propagate-from");
   double propagationSteps = std::strtod(args.option("propagation-steps", "1").c_str(), nullptr);
   std::vector<float> x0;
   if (!propagateFrom.empty()) {
-    static const std::string PROPAGATE_CHAINS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     std::map<std::string, std::string> letterOf;
     for (size_t c = 0; c < job.chains.size(); ++c)
-      letterOf[job.chains[c].id] = job.chains[c].id.size() == 1
-          ? job.chains[c].id : std::string(1, PROPAGATE_CHAINS[c % PROPAGATE_CHAINS.size()]);
+      letterOf[job.chains[c].id] = std::string(1, pdbLetters[c]);
     std::vector<float> flat = propagationFrame(propagateFrom, F, outputResidue, letterOf);
     std::vector<double> asDoubles(flat.begin(), flat.end());
     bioemu2::addPropagation(F, asDoubles, std::strtod(args.option("lag-ns", "1").c_str(), nullptr));
@@ -549,7 +553,6 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
   for (auto& c : job.chains) chainOrder.push_back(c.id);
   std::map<std::string, std::vector<int>> atomsOfChain;
   for (size_t atom = 0; atom < F.atomKeys.size(); ++atom) atomsOfChain[std::get<0>(F.atomKeys[atom])].push_back((int)atom);
-  static const std::string CHAIN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   const auto& symbols = elementSymbols();
   std::string pdb;
   std::vector<int> outTokens;
@@ -564,7 +567,7 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
     bool polymer = chain.kind == "protein" || chain.kind == "rna" || chain.kind == "dna";
     std::set<int> modified;
     for (auto& m : chain.modifications) modified.insert(m.position);
-    std::string letter = id.size() == 1 ? id : std::string(1, CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.size()]);
+    std::string letter(1, pdbLetters[c]);
     int lastToken = -1;
     for (int atom : atomsOfChain[id]) {
       int residue = std::get<1>(F.atomKeys[atom]);
@@ -599,7 +602,7 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
   {
     std::map<std::string, std::string> letterOf;
     for (size_t c = 0; c < chainOrder.size(); ++c)
-      letterOf[chainOrder[c]] = chainOrder[c].size() == 1 ? chainOrder[c] : std::string(1, CHAIN_CHARACTERS[c % CHAIN_CHARACTERS.size()]);
+      letterOf[chainOrder[c]] = std::string(1, pdbLetters[c]);
     auto letter = [&](const std::string& id) { auto it = letterOf.find(id); return it == letterOf.end() ? id : it->second; };
     std::vector<std::pair<LinkEnd, LinkEnd>> bonds;
     for (auto& [a, b] : declared)
