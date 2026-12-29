@@ -121,7 +121,7 @@ inline void validateMsa(const std::string& text, size_t length, const std::strin
     else {
       if (!row) throw std::runtime_error(where + " must be FASTA/A3M text beginning with >");
       for (unsigned char c : line) {
-        if (c >= 'a' && c <= 'z') continue;
+        if (c == '.' || (c >= 'a' && c <= 'z')) continue;
         if ((c >= 'A' && c <= 'Z') || c == '-') ++width;
         else throw std::runtime_error(where + " contains an invalid alignment character");
       }

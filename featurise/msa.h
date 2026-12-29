@@ -71,6 +71,7 @@ inline A3m parseA3m(const std::string& text, bool anyLetter = false) {
     int insertions = 0;
     for (size_t i = 0; i < r.size(); ++i) {
       unsigned char c = (unsigned char)r[i];
+      if (c == '.') continue;   // Stockholm insertion gap, no residue or deletion
       if (c >= 'a' && c <= 'z') { ++insertions; continue; }
       if (!anyLetter) {   // a3m.js AMBIGUOUS: B, Z to the acid, U to cysteine, J, O to unknown (AF2's and AF3's maps)
         unsigned char to = c == 'B' ? 'D' : c == 'Z' ? 'E' : c == 'U' ? 'C' : (c == 'J' || c == 'O') ? 'X' : 0;

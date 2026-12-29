@@ -94,11 +94,14 @@ struct ComponentSource {
     }
   }
   Component get(const std::string& code) const {
+    auto type = [&](Component c) {
+      if (rdkitBonds) return chem::rdkitAromatic(std::move(c));
+      return c;
+    };
     auto it = user.find(upper(code));
-    if (it != user.end()) return it->second;
-    if (const std::string* block = crosslinkerComponent(code)) return parseCcdComponent(*block, annotated);   // crosslinks.h
-    Component c = parseCcdComponent(file.empty() ? ccdText(code) : ccdFileText(file, code), annotated);
-    return rdkitBonds ? chem::rdkitAromatic(c) : c;
+    if (it != user.end()) return type(it->second);
+    if (const auto* block = crosslinkerComponent(code)) return type(parseCcdComponent(*block, annotated));
+    return type(parseCcdComponent(file.empty() ? ccdText(code) : ccdFileText(file, code), annotated));
   }
 };
 
@@ -1016,24 +1019,21 @@ inline Af3Export exportAf3(const Args& args) {
     if (!topologyCovalentBonds[i]) continue;
     const auto& bond = o.bonds[i];
     if (bond.from.asym == bond.to.asym && bond.from.residue == bond.to.residue) continue;
-    const std::set<std::string> peptide{"N", "C"}, nucleic{"P", "O3'", "O5'"};
-    if (peptide.count(bond.from.atom) && peptide.count(bond.to.atom)) {
-      // Annotated cyclic/reversed peptide links need atom tokens too. Sequence
-      // positions, not authored residue numbers, define ordinary C-to-N adjacency.
-      const BondEnd& carbon = bond.from.atom == "C" ? bond.from : bond.to;
-      const BondEnd& nitrogen = bond.from.atom == "N" ? bond.from : bond.to;
-      auto standardProtein = [&](const BondEnd& end) {
-        return end.asym >= 0 && end.asym < (int)allChains.size() && allKinds[end.asym] == "protein"
-          && end.residue >= 1 && end.residue <= (int)allChains[end.asym].size()
-          && !standardCode("protein", allChains[end.asym][end.residue - 1]).empty();
-      };
-      if (!topologySingleBonds[i] || bond.from.atom == bond.to.atom
-          || !standardProtein(carbon) || !standardProtein(nitrogen)
-          || (carbon.asym == nitrogen.asym && nitrogen.residue == carbon.residue + 1)) continue;
+    // Only the usual single bond along a chain is implicit. A cyclic or
+    // inter-chain link needs atom tokens at both ends, in either input order.
+    const BondEnd& a = bond.from.residue < bond.to.residue ? bond.from : bond.to;
+    const BondEnd& b = bond.from.residue < bond.to.residue ? bond.to : bond.from;
+    if (topologySingleBonds[i] && a.hasAtom && b.hasAtom && a.asym == b.asym &&
+        a.asym >= 0 && a.asym < (int)allChains.size() && b.residue == a.residue + 1) {
+      const auto& kind = allKinds[a.asym];
+      if (kind == "protein" && a.atom == "C" && b.atom == "N") continue;
+      if ((kind == "rna" || kind == "dna") && a.atom == "O3'" && b.atom == "P") continue;
     }
-    if (nucleic.count(bond.from.atom) && nucleic.count(bond.to.atom)) continue;
-    for (const auto* end : {&bond.from, &bond.to})
-      if (end->asym < (int)allChains.size()) o.atomize.push_back({end->asym, end->residue});
+    for (const auto* end : {&a, &b})
+      if (end->asym >= 0 && end->asym < (int)allChains.size() &&
+          end->residue >= 1 && end->residue <= (int)allChains[end->asym].size() &&
+          !standardCode(allKinds[end->asym], allChains[end->asym][end->residue - 1]).empty())
+        o.atomize.push_back({end->asym, end->residue});
   }
   // --atomize=<position>@<chain>,...: rf3's training atomises standard residues at random (train-rf3)
   for (auto& spec : splitNonEmpty(args.option("atomize"), ',')) {

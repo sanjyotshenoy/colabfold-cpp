@@ -1,7 +1,6 @@
-// Offline regressions for three featuriser inputs: a declared bond to a metal (openbind0), a ColabFold complex A3M with
-// no unpaired block, a ligand the command line appends to a job whose chain holds its positional id, and Windows line ends.
+// Offline regression cases for structure, alignment and JSON inputs.
 // c++ -std=c++17 -O2 -ffp-contract=off -pthread featurise/featurise_input_regressions_test.cpp -ldl -o /tmp/featurise_input_regressions_test && /tmp/featurise_input_regressions_test
-#include "af3_export.h"
+#include "folding_input.h"
 #include "esmfold2_export.h"
 #include <algorithm>
 #include <cassert>
@@ -138,6 +137,47 @@ int main() {
     // (no job: every chain is named by its position, which collides with nothing)
     const auto plain = exportAf3(Args(Flags{"--sequence=MQIFVK", ccd, "--ligands=CA", "--family=alphafold3", "--no-weights"}));
     assert(plain.chainIds.empty());
+  }
+  // A standard linear RNA link stays implicit. The closing link needs two atomized ends.
+  {
+    const auto job = write("ring.json", R"({"name":"ring","dialect":"alphafold3","version":4,"modelSeeds":[1],
+        "_bondsAreTopology":true,"sequences":[{"rna":{"id":"A","sequence":"ACGU"}}],
+        "bondedAtomPairs":[[["A",2,"P"],["A",1,"O3'"]],[["A",4,"O3'"],["A",1,"P"]]],
+        "bondedAtomTypes":["covale","covale"],"bondedAtomOrders":["sing","sing"]})");
+    const auto out = exportAf3(Args(Flags{"--job=" + job, "--family=openbind0", "--annotated-topology", "--no-weights"}));
+    const auto r = values<int>(out.entries, "batch.residueIndex");
+    for (int i : {1, 4}) assert(std::count(r.begin(), r.end(), i) > 1);
+    for (int i : {2, 3}) assert(std::count(r.begin(), r.end(), i) == 1);
+    const auto edges = tokenBonds(out.entries, (int)r.size());
+    assert(std::any_of(edges.begin(), edges.end(), [&](auto e) { return r[e.first] == 4 && r[e.second] == 1; }));
+  }
+  {
+    ComponentSource cs{Args(Flags{})};
+    cs.rdkitBonds = true;
+    cs.addUserCcd("data_AR6\n_chem_comp.id AR6\n_chem_comp.type NON-POLYMER\nloop_\n_chem_comp_atom.atom_id\n"
+        "_chem_comp_atom.type_symbol\n_chem_comp_atom.pdbx_model_Cartn_x_ideal\n_chem_comp_atom.pdbx_model_Cartn_y_ideal\n"
+        "_chem_comp_atom.pdbx_model_Cartn_z_ideal\nC1 C 1 0 0\nC2 C 1 1 0\nC3 C 0 1 0\nC4 C -1 0 0\nC5 C -1 -1 0\nC6 C 0 -1 0\n"
+        "#\nloop_\n_chem_comp_bond.atom_id_1\n_chem_comp_bond.atom_id_2\n_chem_comp_bond.value_order\n"
+        "C1 C2 AROM\nC2 C3 AROM\nC3 C4 AROM\nC4 C5 AROM\nC5 C6 AROM\nC6 C1 AROM\n#\n");
+    const auto ring = cs.get("AR6");
+    assert(ring.bonds.size() == 6);
+    for (const auto& b : ring.bonds) assert(b.order == 4);
+  }
+  {
+    const std::string msa = ">q\nACD\n>hit\nA.b.CD\n";
+    write("dots.a3m", msa);
+    Json j = parseJobJson(R"({"unpairedMsa":null,"unpairedMsaPath":"dots.a3m","pairedMsa":"x","pairedMsaPath":null})");
+    input::fileField(j, "unpairedMsa", "unpairedMsaPath", dir / "job.json");
+    input::fileField(j, "pairedMsa", "pairedMsaPath", dir / "job.json");
+    assert(j.get("unpairedMsa")->s == msa && j.get("pairedMsa")->s == "x" && !j.get("pairedMsaPath"));
+    input::validateMsa(msa, 3, "unpairedMsa");
+    const auto a = parseA3m(msa);
+    assert(a.sequences.at(1) == "ACD" && a.deletions.at(1) == std::vector<int>({0, 1, 0}));
+    std::vector<std::vector<JobTemplate>> lifted;
+    jobFromJson(R"({"name":"t","dialect":"alphafold3","version":4,"modelSeeds":[1],
+        "sequences":[{"protein":{"id":"A","sequence":"ACD","templates":[{"mmcif":"data_t\n",
+        "queryIndices":null,"templateIndices":null,"coordinateTarget":null}]}}]})", &lifted);
+    assert(!lifted.at(0).at(0).hasMapping && !lifted.at(0).at(0).coordinateTarget);
   }
   std::cout << "featurise input regressions: ok\n";
   return 0;

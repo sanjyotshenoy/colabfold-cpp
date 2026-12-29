@@ -178,8 +178,11 @@ inline bool absent(const std::string& s) { return s.empty() || s == "." || s == 
 
 inline void fileField(Json& body, const char* inlineKey, const char* pathKey, const fs::path& source) {
   const auto* path = body.get(pathKey);
-  if (!path) return;
-  if (body.get(inlineKey)) throw std::runtime_error(std::string("Use only one of ") + inlineKey + "/" + pathKey);
+  if (Json::absent(path)) {
+    if (path) erase(body, pathKey);
+    return;
+  }
+  if (!Json::absent(body.get(inlineKey))) throw std::runtime_error(std::string("Use only one of ") + inlineKey + "/" + pathKey);
   fs::path p = string(path, pathKey);
   if (p.is_relative()) p = source.parent_path() / p;
   const auto text = read(p);
