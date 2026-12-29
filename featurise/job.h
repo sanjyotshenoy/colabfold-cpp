@@ -1031,7 +1031,7 @@ inline Job jobFromJson(const std::string& text, std::vector<std::vector<JobTempl
                                                           : std::vector<std::string>{"token1", "token2", "maxDistance", "force"};
       checkKeys(body, allowed, where);
       const Json* d = body.get("maxDistance");
-      if (Json::absent(d) || !d->isNumber() || !(d->n > 0)) refuse(where + ": maxDistance must be a positive number of Angstrom");
+      if (Json::absent(d) || !d->isNumber() || !constraintDistanceOk(d->n)) refuse(where + ": maxDistance must be a finite positive number of Angstrom a float32 holds");
       if (const Json* f = body.get("force"); !Json::absent(f) && f->kind == Json::Bool && f->b)
         refuse(where + ": force (steering the sampler toward the constraint) is not implemented here");
       Entity c;
