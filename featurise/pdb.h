@@ -91,6 +91,12 @@ inline std::string pdbText(const Batch& b, const std::vector<float>& positions,
   std::vector<std::string> lines;
   std::map<std::string, std::string> headOf;     // (asym, residue, atom) -> its record's head, for the LINK records
   std::map<int, int> serialOfToken;
+  // For several atoms in one token the slot number is not a serial
+  // offset. Masked atoms consume no serial.
+  std::map<int, std::vector<int>> slotSerials;
+  for (const auto& s : b.modifiedSpans)
+    if (s.oneToken && !s.standard && s.from >= 0 && s.from < b.tokens && b.dense > 0)
+      slotSerials[s.from].assign(b.dense, -1);
   // Keep the true chain and sequence position until terminal atoms have been selected.
   std::map<int, std::pair<int, int>> hf3Span;
   auto position = [&](int t) { return b.residueOfToken[t] >= 0 ? b.residueOfToken[t] : t; };
@@ -107,10 +113,12 @@ inline std::string pdbText(const Batch& b, const std::vector<float>& positions,
   int serial = 1;
   for (int token = 0; token < b.tokens; ++token) {
     auto ligand = componentOf.find(token);
+    auto slots = slotSerials.find(token);
     for (int atom = 0; atom < b.dense; ++atom) {
       int slot = token * b.dense + atom;
       if (!b.predDenseAtomMask[slot]) continue;
       if (ligand != componentOf.end() && atom == 0) serialOfToken[token] = serial;
+      if (slots != slotSerials.end()) slots->second[atom] = serial;
       std::string name = atomName(slot);
       if (hf3TerminalOnly && ligand == componentOf.end() && (name == "OXT" || name == "OP3")) {
         const auto& span = hf3Span.at(b.asymId[token]);
@@ -153,11 +161,14 @@ inline std::string pdbText(const Batch& b, const std::vector<float>& positions,
   for (auto& s : b.ligandSpans) bondsOf(s.from, s.bonds);
   for (auto& s : b.modifiedSpans) {
     if (!s.oneToken) { bondsOf(s.from, s.bonds); continue; }
-    const int first = serialOfToken[s.from];     // (one token: a bond's ends are its slots, not the tokens after it)
+    const auto it = slotSerials.find(s.from);
+    if (s.standard || it == slotSerials.end()) continue;
     for (auto& bd : s.bonds) {
-      if (bd.from >= b.dense || bd.to >= b.dense) continue;
-      partners[first + bd.from].push_back(first + bd.to);
-      partners[first + bd.to].push_back(first + bd.from);
+      if (bd.from < 0 || bd.from >= b.dense || bd.to < 0 || bd.to >= b.dense) continue;
+      const int a = it->second[bd.from], c = it->second[bd.to];
+      if (a < 0 || c < 0) continue;
+      partners[a].push_back(c);
+      partners[c].push_back(a);
     }
   }
   for (auto& [atom, bonded] : partners)

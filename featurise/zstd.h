@@ -24,8 +24,10 @@ struct In { const void* src; size_t size, pos; };
 struct Out { void* dst; size_t size, pos; };
 
 inline bool isCompressed(const std::string& bytes) {
-  return bytes.size() > 3 && (unsigned char)bytes[0] == 0x28 && (unsigned char)bytes[1] == 0xb5 &&
-         (unsigned char)bytes[2] == 0x2f && (unsigned char)bytes[3] == 0xfd;
+  if (bytes.size() < 4) return false;
+  const auto* p = reinterpret_cast<const unsigned char*>(bytes.data());
+  return (p[0] == 0x28 && p[1] == 0xb5 && p[2] == 0x2f && p[3] == 0xfd) ||
+         ((p[0] & 0xf0) == 0x50 && p[1] == 0x2a && p[2] == 0x4d && p[3] == 0x18);
 }
 
 struct Api {

@@ -179,6 +179,19 @@ int main() {
         "queryIndices":null,"templateIndices":null,"coordinateTarget":null}]}}]})", &lifted);
     assert(!lifted.at(0).at(0).hasMapping && !lifted.at(0).at(0).coordinateTarget);
   }
+  // Only slots 1 and 3 emit atoms, numbered 1 and 2 respectively.
+  {
+    Batch b{};
+    b.tokens = 1; b.dense = 4;
+    b.asymId = {1}; b.residueIndex = {1}; b.residueOfToken = {0};
+    b.predDenseAtomMask = {0, 1, 0, 1};
+    b.refElement.assign(4, 6);
+    b.displayAtomNameChars.assign(16, 0);
+    b.displayAtomNameChars[4] = b.displayAtomNameChars[12] = 'C' - 32;
+    b.modifiedSpans.push_back({0, 1, "MOD", 0, {}, {{0, 1, 1}, {1, 3, 1}, {2, 3, 1}}, true});
+    const auto text = pdbText(b, std::vector<float>(12));
+    assert(text.substr(text.find("CONECT")) == "CONECT    1    2\nCONECT    2    1\nEND\n");
+  }
   std::cout << "featurise input regressions: ok\n";
   return 0;
 }

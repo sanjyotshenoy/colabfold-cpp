@@ -49,6 +49,15 @@ int main() {
   const std::string singleA = fromHex("28b52ffd200109000041");
   assert(lf::zstd::decompress(singleA, "singleA") == "A");
 
+  std::string prefixed = fromHex("502a4d18010000007f") + singleA;
+  for (int lo = 0x50; lo <= 0x5f; ++lo) {
+    prefixed[0] = (char)lo;
+    assert(lf::zstd::isCompressed(prefixed));
+    assert(lf::zstd::decompress(prefixed) == "A");
+  }
+  prefixed[0] = 0x60;
+  assert(!lf::zstd::isCompressed(prefixed));
+
   // Two-frame "A" + "B" missing the final byte (19 B): must be refused as truncated.
   const std::string truncated = fromHex("28b52ffd20010900004128b52ffd2001090000");
   assert(truncated.size() == 19);
