@@ -401,6 +401,65 @@ inline double parseInt(std::string_view sv) {
   if (i == start) return NAN;
   return neg ? -(double)val : (double)val;
 }
+
+// Check the original token stream before the permissive template readers discard
+// short rows or stop at the first model. A row can span lines and a line can
+// contain multiple rows. EOF at a row boundary needs no final newline or '#'.
+inline void checkTemplateCif(std::string_view text) {
+  const size_t n = text.size();
+  auto eol = [](char c) { return c == '\n' || c == '\r'; };
+  auto space = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
+  size_t width = 0, used = 0;
+  bool headers = false;
+  auto endLoop = [&] {
+    if (used)
+      throw std::runtime_error("Incomplete template mmCIF loop row: " + std::to_string(used) +
+                               " of " + std::to_string(width) + " values");
+    width = 0;
+    headers = false;
+  };
+  for (size_t i = 0; i < n;) {
+    const char c = text[i];
+    if (space(c)) { ++i; continue; }
+    if (c == '#') {
+      while (i < n && !eol(text[i])) ++i;
+      continue;
+    }
+    if (c == ';' && (i == 0 || eol(text[i - 1]))) {
+      ++i;
+      while (i < n && !(text[i] == ';' && eol(text[i - 1]))) ++i;
+      if (i == n) throw std::runtime_error("Unterminated template mmCIF semicolon field");
+      ++i;  // More tokens can follow the closing delimiter on its line.
+    } else if (c == '\'' || c == '"') {
+      ++i;
+      while (i < n && !eol(text[i]) && !(text[i] == c && (i + 1 == n || space(text[i + 1])))) ++i;
+      if (i == n || eol(text[i])) throw std::runtime_error("Unterminated template mmCIF quote");
+      ++i;
+    } else {
+      const size_t start = i++;
+      while (i < n && !space(text[i])) ++i;
+      if (c == '_') {
+        if (headers) ++width;
+        else endLoop();
+        continue;
+      }
+      // Avoid case folding ordinary coordinates, IDs and atom names.
+      if (i - start >= 5 && (text[start + 4] == '_' || i - start == 7)) {
+        const auto token = text.substr(start, i - start);
+        const bool loop = ciEq(token, "loop_");
+        if (loop || ciEq(token, "stop_") || ciEq(token, "global_") ||
+            ciStartsWith(token, "data_") || ciStartsWith(token, "save_")) {
+          endLoop();
+          headers = loop;
+          continue;
+        }
+      }
+    }
+    headers = false;
+    if (width && ++used == width) used = 0;
+  }
+  endLoop();
+}
 }  // namespace cif_detail
 
 // cpu/design/mpnn/pdb.js parseCIFAtoms: the first _atom_site loop's first model
@@ -1161,6 +1220,7 @@ inline Built buildTemplate(const BuildOptions& o) {
   TemplatePolicy read = o.policy;
   if (o.atom37) read.arginines = false;
   const bool cif = looksLikeCif(o.text);
+  if (cif) cif_detail::checkTemplateCif(o.text);
   TemplateStructure s = cif ? residuesFromCif(o.text, o.chain, read) : chainResidues(o.text, o.chain, read);
   if (!cif && read.boltzOffsets) { s.fullSequence = pdbSeqres(o.text, s.chain); s.hasFullSequence = true; }
   if (s.residues.empty())
