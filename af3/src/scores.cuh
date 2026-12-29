@@ -260,11 +260,28 @@ inline bool protenixScores() { return M.flag("trunk.dialect.protenixScores") || 
 // helixfold3's (helixfold/model/utils.py, colabfold-jax model.py): ipTM 0 without an interface, the chain-pair clash
 // test below, and its ranking_confidence 0.8 ipTM + 0.2 pTM - has_clash (no disorder term, a clash costs 1)
 inline bool hf3Scores() { return M.flag("confidence.hf3"); }
-inline double familyIptm(double iptm) { return (protenixScores() || hf3Scores()) && std::isnan(iptm) ? 0.0 : iptm; }
+// chai-1's (chai_lab 0.6.1 ranking/rank.py, ptm.py, clashes.py): aggregate_score 0.2 complex pTM + 0.8 interface pTM - 100
+// has_inter_chain_clashes, no disorder term; one chain's interface pTM is 0 (its key mask is empty); the clash test the
+// chain-pair one below with INCLUSIVE thresholds (>= 100 pairs, or >= half the smaller chain's atoms). Its dialect is the
+// one chai-1 alone carries, its confidence head's
+inline bool chaiScores() { return M.flag("trunk.dialect.chaiConfidence"); }
+// RoseTTAFold3's (foundry rf3/inference_engines/rf3.py compute_ranking_score, metrics/predicted_error.py,
+// metrics/clashing_chains.py): ranking 0.8 ipTM + 0.2 pTM - 100 has_clash, no disorder term; one chain's ipTM is 0
+// (ComputeIPTM over an empty interface mask), so a single chain ranks 0.2 pTM; its clash test is hasClashRf3 below. Its
+// dialect is the one rf3 alone carries, its confidence head's CA distogram
+inline bool rf3Scores() { return M.flag("trunk.dialect.confidenceCaDgram"); }
+inline double familyIptm(double iptm) {
+  return (protenixScores() || hf3Scores() || chaiScores() || rf3Scores()) && std::isnan(iptm) ? 0.0 : iptm;
+}
 // Protenix's clash test (af3-any-model has_clash_helixfold3, HelixFold3's get_has_clash): over polymer atoms only, a
 // pair of chains clashes when more than 100 atom PAIRS sit closer than 1.1 A, or more than half the smaller chain's
 // atom count; one polymer chain never clashes
-inline bool hasClashChainPairs(const std::vector<ScoreAtom>& atoms, const std::vector<ScoreChain>& chains, const float* x) {
+// (chai-1's: the same over >= 100 pairs or >= half the smaller chain. RoseTTAFold3's, foundry CountClashingChains: more
+// than 100 pairs, or the count over max(chain_i.coord.shape[0], chain_j.coord.shape[0]) + 1e-6 above 0.5 - an
+// AtomArrayStack's coords are [D, atoms, 3], so that is D, the samples drawn together, and the test reads count > D / 2;
+// reproduced as written, since it is the verdict rf3's ranking carries: rf3Samples > 0 selects it)
+inline bool hasClashChainPairs(const std::vector<ScoreAtom>& atoms, const std::vector<ScoreChain>& chains, const float* x,
+                               bool inclusive = false, int rf3Samples = 0) {
   std::vector<std::vector<std::array<float, 3>>> poly;
   for (auto& c : chains) {
     if (!c.polymer) continue;
@@ -281,18 +298,24 @@ inline bool hasClashChainPairs(const std::vector<ScoreAtom>& atoms, const std::v
         const double dx = (double)p[0] - q[0], dy = (double)p[1] - q[1], dz = (double)p[2] - q[2];
         if (dx * dx + dy * dy + dz * dz < 1.1 * 1.1) close += 1;
       }
-      if (close > 100 || close / (double)std::min(poly[a].size(), poly[b].size()) > 0.5) return true;
+      if (rf3Samples > 0) { if (close > 100 || close / (rf3Samples + 1e-6) > 0.5) return true; continue; }
+      const double ratio = close / (double)std::min(poly[a].size(), poly[b].size());
+      if (inclusive ? close >= 100 || ratio >= 0.5 : close > 100 || ratio > 0.5) return true;
     }
   return false;
 }
 struct StructureScores { bool clash; double disordered; };
-inline StructureScores structureScores(const std::vector<float>& x) {
+// samples: the samples a seed draws together (rf3's clash test reads it, above)
+inline StructureScores structureScores(const std::vector<float>& x, int samples) {
   const FoldAtoms& fa = foldAtoms();
-  return { protenixScores() || hf3Scores() ? hasClashChainPairs(fa.atoms, fa.chains, x.data()) : hasClash(fa.atoms, fa.chains, x.data()),
-           fractionDisordered(fa.atoms, fa.chains, x.data()) };
+  const bool clash = rf3Scores() ? hasClashChainPairs(fa.atoms, fa.chains, x.data(), false, std::max(1, samples))
+                   : chaiScores() ? hasClashChainPairs(fa.atoms, fa.chains, x.data(), true)
+                   : protenixScores() || hf3Scores() ? hasClashChainPairs(fa.atoms, fa.chains, x.data())
+                   : hasClash(fa.atoms, fa.chains, x.data());
+  return { clash, fractionDisordered(fa.atoms, fa.chains, x.data()) };
 }
 inline double rankingScore(double ptm, double iptm, const StructureScores& s) {
-  if (protenixScores()) return 0.8 * familyIptm(iptm) + 0.2 * ptm - 100.0 * (s.clash ? 1 : 0);
+  if (protenixScores() || chaiScores() || rf3Scores()) return 0.8 * familyIptm(iptm) + 0.2 * ptm - 100.0 * (s.clash ? 1 : 0);
   if (hf3Scores()) return 0.8 * familyIptm(iptm) + 0.2 * ptm - 1.0 * (s.clash ? 1 : 0);
   double base = std::isnan(iptm) ? ptm : 0.8 * iptm + 0.2 * ptm;
   return base + 0.5 * s.disordered - 100.0 * (s.clash ? 1 : 0);
