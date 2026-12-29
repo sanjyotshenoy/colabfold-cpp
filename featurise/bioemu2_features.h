@@ -798,7 +798,7 @@ inline std::vector<Contact> parseContacts(const Json& raw) {
       for (auto& [k, v] : t->o)
         if (k != "asym_id" && k != "res_id" && k != "atom_name") throw std::runtime_error("unknown contact token field(s) in " + k);
       bool hasAtom = !Json::absent(t->get("atom_name"));
-      bool hasRes = t->get("res_id") != nullptr;
+      bool hasRes = !Json::absent(t->get("res_id"));
       if (!hasAtom && !hasRes) throw std::runtime_error("res_id must be explicitly set when atom_name is None");
       int resId = Json::absent(t->get("res_id")) ? 1 : (int)t->get("res_id")->n;
       if (resId < 1) throw std::runtime_error("res_id is 1-based");
