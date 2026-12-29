@@ -1129,6 +1129,7 @@ inline Af3Export exportAf3(const Args& args) {
   o.atomizeLigandBonded = D.atomizeLigandBonded; o.declaredBondCharge = D.declaredBondCharge;
   o.proteinOnlyMsa = D.proteinOnlyMsa; o.zeroDeletions = D.zeroDeletions; o.profileOverAllRows = D.profileOverAllRows;
   o.translateConformers = D.translateConformers; o.conformerSeed = jsParseFloat(args.option("seed", conformerSeed));
+  if (!std::isfinite(o.conformerSeed)) throw std::runtime_error("--seed=" + args.option("seed") + ": want a finite number");
   o.paddedAtomKeys = D.paddedAtomKeys; o.qblockAtomKeys = D.qblockAtomKeys;
   o.atomizedElementNames = D.atomizedElementNames; o.atomizedUnknownRestype = D.atomizedUnknownRestype;
   o.atomizedUnknownMsa = D.atomizedUnknownMsa; o.atomizedBackboneBonds = D.atomizedBackboneBonds;
@@ -1174,6 +1175,7 @@ inline Af3Export exportAf3(const Args& args) {
       if (c >= 0 && c < (int)request.polymerCyclic.size()) chainOfToken[t] = c;
     }
     batch.cyclicPeriod = cyclicPeriods(chainOfToken, batch.residueIndex, request.polymerCyclic);
+    if (familyName == "rosettafold3") joinRingEnds(batch, chainOfToken, allKinds, request.polymerCyclic);
     // HelixFold3 gates its residue-offset bins on an EQUAL residue index (relposSameResidue), so it is told no offset
     // between two residues at all: a ring has nothing to wrap there, and folding it would quietly fold a linear chain
     if (!batch.cyclicPeriod.empty() && familyName == "helixfold3")

@@ -344,13 +344,17 @@ inline int af2MsaLimit(const Args& args, bool templated) {
 }
 
 inline std::vector<std::string> af2TemplateSpecs(const Args& args) {
-  const std::string text = args.option("template");
+  std::string text;
+  bool seen = false;
   // af2-featurise also calls this exporter directly, without the standalone CLI's duplicate-flag check.
   const std::string prefix = "--template=";
   for (const auto& flag : args.list) {
     if (flag == "--template") throw std::runtime_error("--template takes a value");
-    if (flag.compare(0, prefix.size(), prefix) == 0 && flag.compare(prefix.size(), std::string::npos, text) != 0)
-      throw std::runtime_error("--template is given twice; use one comma-separated list");
+    if (flag.compare(0, prefix.size(), prefix) == 0) {
+      if (seen) throw std::runtime_error("--template is given twice; use one comma-separated list");
+      seen = true;
+      text = flag.substr(prefix.size());
+    }
   }
   auto specs = splitNonEmpty(text, ',');
   if (specs.size() > AF2_MAX_TEMPLATES) throw std::runtime_error("AlphaFold 2 takes at most four template slots");
@@ -466,6 +470,8 @@ inline Af2Export exportAf2(const Args& args) {
       if (paths.size() != chains.size())
         throw std::runtime_error(std::to_string(paths.size()) + " alignments for " + std::to_string(chains.size()) + " chains");
       auto pairedPaths = splitOn(args.option("paired-a3m"), ',');
+      if (pairedPaths.size() > chains.size())
+        throw std::runtime_error(std::to_string(pairedPaths.size()) + " paired alignments for " + std::to_string(chains.size()) + " chains");
       std::vector<std::string> paired, chainA3ms;
       for (size_t i = 0; i < chains.size(); ++i) paired.push_back(i < pairedPaths.size() && !pairedPaths[i].empty() ? readAlignment(pairedPaths[i]) : "");
       for (auto& p : paths) chainA3ms.push_back(readAlignment(p));
@@ -567,9 +573,16 @@ inline Af2Export exportAf2(const Args& args) {
   if (templatePad != "gap" && templatePad != "zero") throw std::runtime_error("--template-pad is gap or zero, not " + templatePad);
   if (!searchChains.empty() && !searched) throw std::runtime_error("--template-search-chains needs --search: the hits come from that search");
   if (slotCount) {
+    std::vector<std::string> alone;      // (a lone --a3m names no chain: its query is the one the template aligns to)
+    if (chains.empty() && !F.aatype.empty()) {
+      std::string query;
+      for (int aa : F.aatype) query.push_back(aa >= 0 && aa < 21 ? "ARNDCQEGHILKMFPSTWYVX"[aa] : 'X');
+      alone.push_back(std::move(query));
+    }
+    const auto& tplChains = chains.empty() ? alone : chains;
     std::vector<int> offsets;
     std::string joined;
-    for (const auto& chain : chains) { offsets.push_back((int)joined.size()); joined += chain; }
+    for (const auto& chain : tplChains) { offsets.push_back((int)joined.size()); joined += chain; }
     std::vector<int> aatype;
     std::vector<float> positions, mask;
     aatype.reserve(slotCount * L);
@@ -582,12 +595,12 @@ inline Af2Export exportAf2(const Args& args) {
       auto addPart = [&](const std::string& text, const std::string& chain, int at,
                          const std::vector<std::pair<int, int>>* mapping = nullptr) {
         if (!isMultimer && at != 0) throw std::runtime_error("AlphaFold 2's monomer takes a template on its one chain only");
-        if (at < 0 || at >= (int)chains.size()) throw std::runtime_error("template " + std::to_string(k) + ": no query chain " + std::to_string(at));
+        if (at < 0 || at >= (int)tplChains.size()) throw std::runtime_error("template " + std::to_string(k) + ": no query chain " + std::to_string(at));
         if (!taken.insert(at).second) throw std::runtime_error("template slot " + std::to_string(k) + " has two parts for query chain " + std::to_string(at));
         BuildOptions bo;
         bo.text = text;
         bo.chain = chain.empty() ? nullptr : &chain;
-        bo.query = isMultimer ? chains[at] : joined;
+        bo.query = isMultimer ? tplChains[at] : joined;
         bo.offset = isMultimer ? offsets[at] : 0;
         bo.tokens = L;
         bo.atom37 = true;
@@ -636,8 +649,8 @@ inline Af2Export exportAf2(const Args& args) {
       TemplateSlot slot = built.size() == 1 ? std::move(built[0].slot) : mergeAtom37Templates(built, L);
       // AlphaFold-Multimer pads uncovered chains with residue type 0; --template-pad=gap leaves them gaps.
       if (templatePad == "zero" && isMultimer) {
-        for (size_t at = 0; at < chains.size(); ++at)
-          if (!taken.count((int)at)) std::fill_n(slot.aatype.begin() + offsets[at], chains[at].size(), 0);
+        for (size_t at = 0; at < tplChains.size(); ++at)
+          if (!taken.count((int)at)) std::fill_n(slot.aatype.begin() + offsets[at], tplChains[at].size(), 0);
       }
       std::string label = slotCount == 1 ? "template" : "template " + std::to_string(k);
       out.said.push_back(label + ": " + described + ", " + std::to_string(slot.covered) + " residues, " + std::to_string(slot.atoms) + " atoms");
