@@ -382,7 +382,9 @@ inline Job jobFromAf3Json(const Json& json, bool a3mGiven = false, bool pairedA3
   if (sequences == nullptr || !sequences->isArray()) throw std::runtime_error("BioEmu2: the job has no sequences");
   // (paths to other files, and constraints, are refused by name rather than folded without)
   if (!text(json.get("userCCDPath")).empty()) throw std::runtime_error("BioEmu2: userCCDPath is not read - inline it as userCCD");
-  if (const Json* list = json.get("constraints"); !Json::absent(list) && !list->a.empty())
+  // (an object is not an array, so .a is empty and a constraints block written {…} instead of [{…}] walked
+  //  past this and was folded without the contacts it asked for. The three readers in job.h refuse it)
+  if (const Json* list = json.get("constraints"); !Json::absent(list) && (!list->isArray() || !list->a.empty()))
     throw std::runtime_error("BioEmu2: a job's constraints are not read - remove them and give the contacts with --contacts");
   // An empty list leaves all chains linear.
   if (const Json* cyclic = json.get("cyclicChains");
@@ -494,6 +496,9 @@ inline Job jobFromAf3Json(const Json& json, bool a3mGiven = false, bool pairedA3
     for (size_t i = 0; i < bonds->a.size(); ++i) {
       auto end = [](const Json& p) { return AtomRef{p.a.at(0).s, (int)p.a.at(1).n, p.a.at(2).s}; };
       const AtomRef a = end(bonds->a[i].a.at(0)), b = end(bonds->a[i].a.at(1));
+      // (a bond from a residue to itself set tokenBonds[t*T+t], a token bonded to itself, and the fold went on)
+      if (a.chain == b.chain && a.residue == b.residue)
+        throw std::runtime_error("bondedAtomPairs[" + std::to_string(i) + "]: A bond joins two different residues");
       // (a ligand chain has as many residues as components - AlphaFold 3's "Invalid residue ID(s) in bond", the
       // sentence job.h's jobFromJson gives every other family)
       for (const auto& [e, which] : {std::pair<const AtomRef*, const char*>{&a, "from"}, {&b, "to"}}) {
