@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
       }
       return ccdText(code);
     };
-    bioemu2::Job job = bioemu2::jobFromAf3Json(parseJson(readFile(arg(argc, argv, "job"))));
+    bioemu2::Job job = bioemu2::jobFromAf3Json(parseJobJson(readFile(arg(argc, argv, "job"))));
     std::vector<bioemu2::Contact> contacts;
     std::string contactsPath = arg(argc, argv, "contacts");
     if (!contactsPath.empty()) contacts = bioemu2::parseContacts(parseJson(readFile(contactsPath)));

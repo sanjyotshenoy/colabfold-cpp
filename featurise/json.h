@@ -191,5 +191,7 @@ class JsonReader {
 };
 
 inline Json parseJson(const std::string& text) { return JsonReader(text).parse(); }
+// Job files reject duplicate keys within an object, including equivalent escapes.
+inline Json parseJobJson(const std::string& text) { return JsonReader(text, true).parse(); }
 
 }  // namespace lf

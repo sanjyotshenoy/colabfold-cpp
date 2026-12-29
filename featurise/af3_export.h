@@ -576,7 +576,7 @@ struct ResidueNumbering { ResidueNumbers model, output; };
 
 inline ResidueNumbering readResidueNumbering(const Args& args) {
   if (args.option("job").empty()) return {};
-  Json document = parseJson(readFile(args.option("job")));
+  Json document = parseJobJson(readFile(args.option("job")));
   const Json& job = document.isArray() ? document.a.at(0) : document;
   if (job.get("_bondsAreTopology") && !args.has("annotated-topology"))
     throw std::runtime_error("_bondsAreTopology is reserved for prepare-input; use its featurise-flags.json");
@@ -679,7 +679,7 @@ inline Af3Export exportAf3(const Args& args) {
     // every modelSeed, where the page folds the first: af3 runs each (--seeds)
     std::vector<double> seeds;
     {
-      Json raw = parseJson(text);
+      Json raw = parseJobJson(text);
       const Json* first = raw.isArray() ? (raw.a.empty() ? nullptr : &raw.a[0]) : &raw;
       if (first) helicoContacts = helicoContactsFromJob(*first, familyName);
       const Json* ms = first ? first->get("modelSeeds") : nullptr;

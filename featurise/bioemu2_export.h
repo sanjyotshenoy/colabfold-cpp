@@ -325,7 +325,7 @@ inline Bioemu2Export exportBioemu2(const Args& args) {
                              " [--mode=structure|equilibrium] [--contacts=<json>] [--propagate-from=<pdb|cif>] [--lag-ns=1]"
                              " [--propagation-steps=1] [--a3m=...] [--paired-a3m=...] [--max-msa=4092]");
   Json json;
-  if (!jobPath.empty()) json = parseJson(readFile(jobPath));
+  if (!jobPath.empty()) json = parseJobJson(readFile(jobPath));
   else {
     std::string text = "{\"sequences\":[";
     size_t i = 0, at = 0;

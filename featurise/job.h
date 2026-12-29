@@ -581,7 +581,7 @@ inline void validateTypedBonds(const Json& job) {
 // (maxTemplates: a chain's templates read, the four a fold reads - more only for a training entry, --template-slots)
 inline Job jobFromJson(const std::string& text, std::vector<std::vector<JobTemplate>>* lifted = nullptr, size_t maxTemplates = 4) {
   Json parsed;
-  try { parsed = parseJson(text); } catch (const std::exception& e) { throw Refusal(std::string("that is not JSON: ") + e.what()); }
+  try { parsed = parseJobJson(text); } catch (const std::exception& e) { throw Refusal(std::string("that is not JSON: ") + e.what()); }
   if (lifted != nullptr) {          // af3/export-model.mjs: jobTemplates, then `delete body.templates`
     Json* first = parsed.isArray() ? (parsed.a.empty() ? nullptr : &parsed.a[0]) : &parsed;
     Json* seqs = nullptr;
