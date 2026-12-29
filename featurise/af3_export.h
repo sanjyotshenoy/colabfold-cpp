@@ -17,6 +17,7 @@
 #include "af3_extras.h"
 #include "af3_weights.h"     // (dialectNamed: a family's own msaDepth)
 #include "boltz_affinity.h"
+#include "cyclic.h"
 #include "ccd.h"
 #include "entries.h"
 #include "featurise.h"
@@ -1165,6 +1166,27 @@ inline Af3Export exportAf3(const Args& args) {
   std::set<int> affinityCyclicChains;
   if (affinity != !secondBinder.empty())
     throw std::runtime_error("--affinity-coords and --affinity-binder go together");
+  // a cyclic chain's period (cyclic.h); none, and nothing is written
+  {
+    std::vector<int> chainOfToken(batch.tokens, -1);
+    for (int t = 0; t < batch.tokens; ++t) {
+      const int c = batch.asymId[t] - 1;
+      if (c >= 0 && c < (int)request.polymerCyclic.size()) chainOfToken[t] = c;
+    }
+    batch.cyclicPeriod = cyclicPeriods(chainOfToken, batch.residueIndex, request.polymerCyclic);
+    if (!batch.cyclicPeriod.empty()) {
+      int n = 0;
+      for (char c : request.polymerCyclic) n += c != 0;
+      out.said.push_back("job: " + std::to_string(n) + " cyclic chain" + (n == 1 ? "" : "s") + ", head to tail");
+    }
+  }
+  // (Boltz-2's affinity pass crops the complex: a job's cyclic chains join the bonded rings found below, each keeping its
+  // whole chain's period through the crop - boltz_affinity.h boltzAffinityCyclicPeriod - written with them)
+  if (affinity && !batch.cyclicPeriod.empty()) {
+    for (size_t c = 0; c < request.polymerCyclic.size(); ++c)
+      if (request.polymerCyclic[c]) affinityCyclicChains.insert((int)c);
+    batch.cyclicPeriod.clear();
+  }
   if (affinity) {
     if (familyName != "boltz2") throw std::runtime_error("only boltz2 predicts affinity (--affinity)");
     if (!args.option("template").empty() || args.has("search-templates") || !args.option("template-search-chains").empty())
