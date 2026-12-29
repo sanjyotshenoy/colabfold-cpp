@@ -9,6 +9,7 @@
 // here: a list at its key's own indent, a leading `---`, and the refusal of a line left unread.
 #pragma once
 #include "../../featurise/json.h"
+#include <cerrno>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ inline string keyText(const Json& v) {
   if (v.kind == Json::Bool) return v.b ? "true" : "false";
   if (v.kind == Json::Null) return "null";
   char buf[64];
-  if (v.n == (long long)v.n) snprintf(buf, sizeof buf, "%lld", (long long)v.n);
+  if (v.n >= -9007199254740992. && v.n <= 9007199254740992. && v.n == (long long)v.n) snprintf(buf, sizeof buf, "%lld", (long long)v.n);
   else snprintf(buf, sizeof buf, "%.17g", v.n);
   return buf;
 }
